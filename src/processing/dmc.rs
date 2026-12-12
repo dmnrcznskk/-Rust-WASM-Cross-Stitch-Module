@@ -1,6 +1,5 @@
+use std::collections::HashMap;
 use image::RgbaImage;
-use quantize_palette::palette::{Metric, Palette};
-use quantize_palette::quantize::{self, AlphaMode, Dither};
 
 #[derive(Debug)]
 pub struct DmcColor {
@@ -26,11 +25,44 @@ pub fn load_palette(path: &str) -> Result<Vec<DmcColor>, Box<dyn std::error::Err
     Ok(colors)
 }
 
-pub fn map_to_palette(img: &RgbaImage, colors: &[DmcColor]) -> RgbaImage {
-    let for_palette: Vec<[u8; 3]> = colors.iter().map(|c| c.rgb).collect();
-    let palette = Palette::from_colors(for_palette);
+pub fn map_to_palette(img: &RgbaImage, colors: &[DmcColor], max_delta: f32) -> RgbaImage {
+    let mut counts: HashMap<[u8; 3], u32> = HashMap::new();
+    for px in img.pixels() {
+        *counts.entry([px[0], px[1], px[2]]).or_insert(0) += 1;
+    }
+    let mut by_frequency: Vec<([u8; 3], u32)> = counts.into_iter().collect();
+    by_frequency.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
-    quantize::quantize(img, &palette, Metric::Oklab, AlphaMode::Binarize(128), Dither::None)
+    let mut used = vec![false; colors.len()];
+    let mut mapping: HashMap<[u8; 3], [u8; 3]> = HashMap::new();
+
+    for (rgb, _) in by_frequency {
+        let mut candidates: Vec<(usize, f32)> = colors
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i, oklab_distance(rgb, c.rgb)))
+            .collect();
+        candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+
+        let nearest = candidates[0].0;
+        let chosen = if used[nearest] {
+            candidates
+                .iter()
+                .find(|&&(i, d)| !used[i] && d < max_delta)
+                .map_or(nearest, |&(i, _)| i)
+        } else {
+            nearest
+        };
+
+        used[chosen] = true;
+        mapping.insert(rgb, colors[chosen].rgb);
+    }
+
+    RgbaImage::from_fn(img.width(), img.height(), |x, y| {
+        let px = img.get_pixel(x, y);
+        let c = mapping[&[px[0], px[1], px[2]]];
+        image::Rgba([c[0], c[1], c[2], 255])
+    })
 }
 
 pub fn to_dmc_indices(img: &RgbaImage, colors: &[DmcColor]) -> Result<Vec<u16>, Box<dyn std::error::Error>> {
@@ -86,6 +118,49 @@ mod tests {
             DmcColor { dmc_code: "310".into(), color_name: "Black".into(), rgb: [0, 0, 0] },
             DmcColor { dmc_code: "BLANC".into(), color_name: "White".into(), rgb: [252, 252, 252] },
         ]
+    }
+
+    fn color(code: &str, rgb: [u8; 3]) -> DmcColor {
+        DmcColor { dmc_code: code.into(), color_name: code.into(), rgb }
+    }
+
+    fn image_of(pixels: &[[u8; 3]]) -> RgbaImage {
+        RgbaImage::from_fn(pixels.len() as u32, 1, |x, _| {
+            let c = pixels[x as usize];
+            image::Rgba([c[0], c[1], c[2], 255])
+        })
+    }
+
+    #[test]
+    fn exact_color_maps_to_itself() {
+        let colors = vec![color("A", [0, 0, 0]), color("B", [200, 30, 30])];
+        let out = map_to_palette(&image_of(&[[200, 30, 30]]), &colors, 0.05);
+        assert_eq!(out.get_pixel(0, 0).0, [200, 30, 30, 255]);
+    }
+
+    #[test]
+    fn rarer_color_moves_to_free_thread_when_close_enough() {
+        let colors = vec![color("A", [200, 0, 0]), color("B", [190, 10, 10]), color("C", [0, 0, 255])];
+        let img = image_of(&[[198, 2, 2], [198, 2, 2], [198, 2, 2], [196, 4, 4]]);
+        let out = map_to_palette(&img, &colors, 0.05);
+        assert_eq!(out.get_pixel(0, 0).0, [200, 0, 0, 255]);
+        assert_eq!(out.get_pixel(3, 0).0, [190, 10, 10, 255]);
+    }
+
+    #[test]
+    fn colors_share_thread_when_free_one_is_too_far() {
+        let colors = vec![color("A", [200, 0, 0]), color("C", [0, 0, 255])];
+        let img = image_of(&[[198, 2, 2], [198, 2, 2], [196, 4, 4]]);
+        let out = map_to_palette(&img, &colors, 0.05);
+        assert_eq!(out.get_pixel(2, 0).0, [200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn output_uses_only_palette_colors() {
+        let colors = vec![color("A", [0, 0, 0]), color("B", [255, 255, 255])];
+        let img = image_of(&[[10, 10, 10], [240, 240, 240], [120, 120, 120]]);
+        let out = map_to_palette(&img, &colors, 0.05);
+        assert!(out.pixels().all(|p| p.0 == [0, 0, 0, 255] || p.0 == [255, 255, 255, 255]));
     }
 
     #[test]
