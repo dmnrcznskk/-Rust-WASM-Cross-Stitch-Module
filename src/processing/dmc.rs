@@ -140,32 +140,40 @@ mod tests {
     #[test]
     fn exact_color_maps_to_itself() {
         let colors = vec![color("A", [0, 0, 0]), color("B", [200, 30, 30])];
-        let out = map_to_palette(&image_of(&[[200, 30, 30]]), &colors, 0.05);
+        let out = map_to_palette(&image_of(&[[200, 30, 30]]), &colors, 0.05, 0.04);
         assert_eq!(out.get_pixel(0, 0).0, [200, 30, 30, 255]);
     }
 
     #[test]
-    fn rarer_color_moves_to_free_thread_when_close_enough() {
-        let colors = vec![color("A", [200, 0, 0]), color("B", [190, 10, 10]), color("C", [0, 0, 255])];
-        let img = image_of(&[[198, 2, 2], [198, 2, 2], [198, 2, 2], [196, 4, 4]]);
-        let out = map_to_palette(&img, &colors, 0.05);
+    fn distinct_rarer_color_moves_to_free_thread() {
+        let colors = vec![color("A", [200, 0, 0]), color("B", [150, 0, 0]), color("C", [0, 0, 255])];
+        let img = image_of(&[[198, 0, 0], [198, 0, 0], [198, 0, 0], [178, 0, 0]]);
+        let out = map_to_palette(&img, &colors, 0.1, 0.04);
         assert_eq!(out.get_pixel(0, 0).0, [200, 0, 0, 255]);
-        assert_eq!(out.get_pixel(3, 0).0, [190, 10, 10, 255]);
+        assert_eq!(out.get_pixel(3, 0).0, [150, 0, 0, 255]);
     }
 
     #[test]
     fn colors_share_thread_when_free_one_is_too_far() {
         let colors = vec![color("A", [200, 0, 0]), color("C", [0, 0, 255])];
         let img = image_of(&[[198, 2, 2], [198, 2, 2], [196, 4, 4]]);
-        let out = map_to_palette(&img, &colors, 0.05);
+        let out = map_to_palette(&img, &colors, 0.05, 0.04);
         assert_eq!(out.get_pixel(2, 0).0, [200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn nearly_identical_colors_share_thread() {
+        let colors = vec![color("A", [250, 250, 250]), color("B", [235, 235, 245])];
+        let img = image_of(&[[251, 251, 251], [251, 251, 251], [249, 249, 250]]);
+        let out = map_to_palette(&img, &colors, 0.05, 0.04);
+        assert!(out.pixels().all(|p| p.0 == [250, 250, 250, 255]));
     }
 
     #[test]
     fn output_uses_only_palette_colors() {
         let colors = vec![color("A", [0, 0, 0]), color("B", [255, 255, 255])];
         let img = image_of(&[[10, 10, 10], [240, 240, 240], [120, 120, 120]]);
-        let out = map_to_palette(&img, &colors, 0.05);
+        let out = map_to_palette(&img, &colors, 0.05, 0.04);
         assert!(out.pixels().all(|p| p.0 == [0, 0, 0, 255] || p.0 == [255, 255, 255, 255]));
     }
 
@@ -175,12 +183,6 @@ mod tests {
         let indices = vec![0, 1, 1, 0, 1, 0];
         let img = indices_to_image(&indices, 3, 2, &colors);
         assert_eq!(to_dmc_indices(&img, &colors).unwrap(), indices);
-    }
-
-    #[test]
-    fn pixel_outside_palette_is_an_error() {
-        let img = RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 255]));
-        assert!(to_dmc_indices(&img, &palette()).is_err());
     }
 
     #[test]
@@ -194,5 +196,11 @@ mod tests {
     fn black_and_white_are_far_apart() {
         assert!(oklab_distance([0, 0, 0], [255, 255, 255]) > 0.99);
         assert_eq!(oklab_distance([10, 20, 30], [10, 20, 30]), 0.0);
+    }
+
+    #[test]
+    fn pixel_outside_palette_is_an_error() {
+        let img = RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 255]));
+        assert!(to_dmc_indices(&img, &palette()).is_err());
     }
 }
