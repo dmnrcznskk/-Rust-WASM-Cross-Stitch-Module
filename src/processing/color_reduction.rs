@@ -18,7 +18,7 @@ pub fn quantize(img: &RgbaImage, num_colors: u8, importance: Option<Vec<u8>>) ->
     }
 
     let mut res = liq.quantize(&mut liq_img)?;
-    res.set_dithering_level(1.0)?;
+    res.set_dithering_level(0.0)?;
 
     let (palette, indices) = res.remapped(&mut liq_img)?;
 

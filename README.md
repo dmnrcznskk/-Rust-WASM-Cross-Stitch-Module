@@ -47,7 +47,7 @@ Tests for the native part: `cargo test --lib`.
 ## JavaScript API
 
 ```js
-import init, { generate_pattern } from './pkg/prototype.js';
+import init, { generate_pattern, PatternStyle } from './pkg/prototype.js';
 await init();
 
 const pattern = generate_pattern(
@@ -56,8 +56,9 @@ const pattern = generate_pattern(
   20,           // width in the chosen unit
   0,            // height in the chosen unit, 0 = from the photo proportions
   14,           // density_per_inch (canvas count), used only for centimeters
-  30,           // requested number of colors
-  8             // k, working pixels per stitch
+  30,           // requested number of colors (2-255)
+  8,            // k, working pixels per stitch
+  PatternStyle.Photo  // Photo = smooth transitions, Graphic = sharp colors for logos and text
 );
 
 pattern.width();        // stitches
@@ -65,6 +66,7 @@ pattern.height();       // stitches
 pattern.indices();      // Uint16Array, one legend index per stitch, row by row
 pattern.legend_json();  // [{"code","name","rgb":[r,g,b],"count"}, ...]
 pattern.free();         // release WASM memory when done
+`PatternStyle.Photo` averages each block of k×k pixels, which keeps gradients and very thin details. `PatternStyle.Graphic` quantizes first and then picks the most frequent color in each block: colors stay crisp and the pattern needs fewer threads, but details thinner than about half a stitch can disappear. Use `Photo` as the default.
 ```
 
 Errors are thrown as JavaScript exceptions with a text message.
