@@ -46,6 +46,7 @@ pub fn generate_pattern(
     density_per_inch: u32,
     colors: u8,
     k: u32,
+    style: PatternStyle,
 ) -> Result<Pattern, JsValue> {
     run(image_bytes, unit_is_cm, width, height, density_per_inch, colors, k, style)
         .map_err(|e| JsValue::from_str(&e.to_string()))
