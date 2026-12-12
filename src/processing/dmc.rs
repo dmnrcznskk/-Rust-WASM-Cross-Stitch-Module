@@ -54,6 +54,29 @@ pub fn indices_to_image(indices: &[u16], width: u32, height: u32, colors: &[DmcC
     })
 }
 
+pub fn srgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
+    fn to_linear(c: u8) -> f32 {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    }
+    let (r, g, b) = (to_linear(rgb[0]), to_linear(rgb[1]), to_linear(rgb[2]));
+
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+pub fn oklab_distance(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let (a, b) = (srgb_to_oklab(a), srgb_to_oklab(b));
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +100,18 @@ mod tests {
     fn pixel_outside_palette_is_an_error() {
         let img = RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 255]));
         assert!(to_dmc_indices(&img, &palette()).is_err());
+    }
+
+    #[test]
+    fn white_in_oklab_has_lightness_one() {
+        let lab = srgb_to_oklab([255, 255, 255]);
+        assert!((lab[0] - 1.0).abs() < 1e-3);
+        assert!(lab[1].abs() < 1e-3 && lab[2].abs() < 1e-3);
+    }
+
+    #[test]
+    fn black_and_white_are_far_apart() {
+        assert!(oklab_distance([0, 0, 0], [255, 255, 255]) > 0.99);
+        assert_eq!(oklab_distance([10, 20, 30], [10, 20, 30]), 0.0);
     }
 }

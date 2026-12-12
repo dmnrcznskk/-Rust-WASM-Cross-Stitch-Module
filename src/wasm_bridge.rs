@@ -107,7 +107,7 @@ fn build_pattern(
     let height = mapped.height();
 
     let dmc_indices = dmc::to_dmc_indices(mapped, palette)?;
-    let dmc_indices = majority_filter(&dmc_indices, width as usize, height as usize);
+    let dmc_indices = majority_filter(&dmc_indices, width as usize, height as usize, palette, 0.1);
 
     let mut legend_pos: HashMap<u16, u16> = HashMap::new();
     let mut legend: Vec<(usize, u32)> = Vec::new();

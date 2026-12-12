@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let (width, height) = mapped.dimensions();
     let indices = dmc::to_dmc_indices(&mapped, &colors)?;
-    let filtered = majority_filter(&indices, width as usize, height as usize);
+    let filtered = majority_filter(&indices, width as usize, height as usize, &colors, 0.1);
     let filtered_img = dmc::indices_to_image(&filtered, width, height, &colors);
 
     image_io::save(&mapped, &out_unfiltered)?;
