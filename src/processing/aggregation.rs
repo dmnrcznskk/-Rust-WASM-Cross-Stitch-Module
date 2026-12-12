@@ -1,5 +1,15 @@
-use image;
+use std::collections::HashMap;
+
 use image::{RgbaImage, Rgba};
+
+use crate::processing::color_reduction;
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternStyle {
+    Photo,
+    Graphic,
+}
 
 fn get_segments(image: &RgbaImage, block_size: u32) -> Vec<(u32, u32, RgbaImage)> {
     let (width, height) = image.dimensions();
@@ -55,6 +65,46 @@ pub fn aggregate(img: &RgbaImage, k: u32) -> RgbaImage {
     new_image
 }
 
+pub fn vote(img: &RgbaImage, k: u32) -> RgbaImage {
+    let (w, h) = (img.width() / k, img.height() / k);
+    let mut counts: HashMap<[u8; 4], u32> = HashMap::new();
+
+    RgbaImage::from_fn(w, h, |gx, gy| {
+        counts.clear();
+        for y in gy * k..(gy + 1) * k {
+            for x in gx * k..(gx + 1) * k {
+                *counts.entry(img.get_pixel(x, y).0).or_insert(0) += 1;
+            }
+        }
+        let (color, _) = counts
+            .iter()
+            .max_by_key(|&(color, count)| (*count, *color))
+            .expect("blok k×k nie jest pusty");
+        Rgba(*color)
+    })
+}
+
+pub fn stitch_grid(
+    img: &RgbaImage,
+    k: u32,
+    num_colors: u8,
+    style: PatternStyle,
+) -> Result<RgbaImage, Box<dyn std::error::Error>> {
+    let grid = aggregate(img, k);
+    let source = match style {
+        PatternStyle::Photo => &grid,
+        PatternStyle::Graphic => img,
+    };
+
+    let mut palette = color_reduction::palette(source, num_colors)?;
+    color_reduction::add_minority_colors(&mut palette, &grid, color_reduction::minority_slots(num_colors));
+
+    match style {
+        PatternStyle::Photo => Ok(color_reduction::remap(&grid, &palette)),
+        PatternStyle::Graphic => Ok(vote(&color_reduction::remap(img, &palette), k)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +148,38 @@ mod tests {
         });
         let result = aggregate(&img, 2);
         assert_eq!(*result.get_pixel(0, 0), Rgba([127, 127, 127, 255]));
+    }
+
+    #[test]
+    fn vote_picks_most_frequent_color_in_block() {
+        let black = Rgba([0, 0, 0, 255]);
+        let white = Rgba([255, 255, 255, 255]);
+        let img = RgbaImage::from_fn(2, 2, |x, y| if x == 0 && y == 0 { black } else { white });
+        assert_eq!(*vote(&img, 2).get_pixel(0, 0), white);
+    }
+
+    #[test]
+    fn vote_output_dimensions_are_input_divided_by_k() {
+        let img = RgbaImage::new(6, 4);
+        assert_eq!(vote(&img, 2).dimensions(), (3, 2));
+    }
+
+    #[test]
+    fn vote_never_creates_new_colors() {
+        let img = RgbaImage::from_fn(2, 2, |x, _| {
+            if x == 0 { Rgba([0, 0, 0, 255]) } else { Rgba([255, 255, 255, 255]) }
+        });
+        let result = *vote(&img, 2).get_pixel(0, 0);
+        assert!(result == Rgba([0, 0, 0, 255]) || result == Rgba([255, 255, 255, 255]));
+    }
+
+    #[test]
+    fn stitch_grid_has_grid_dimensions_in_both_styles() {
+        let img = RgbaImage::from_fn(16, 8, |x, _| {
+            if x < 8 { Rgba([200, 30, 40, 255]) } else { Rgba([250, 250, 250, 255]) }
+        });
+        for style in [PatternStyle::Photo, PatternStyle::Graphic] {
+            assert_eq!(stitch_grid(&img, 4, 8, style).unwrap().dimensions(), (4, 2));
+        }
     }
 }

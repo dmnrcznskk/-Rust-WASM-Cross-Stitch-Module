@@ -5,7 +5,8 @@ use wasm_bindgen::prelude::*;
 use crate::processing::dmc::{self, DmcColor};
 use crate::processing::image_io::{self, CanvaProperties};
 use crate::processing::majority_filter::majority_filter;
-use crate::processing::{aggregation, color_reduction};
+use crate::processing::aggregation::{self, PatternStyle};
+
 
 const DMC_CSV: &str = include_str!("../dmc_palette.csv");
 
@@ -45,8 +46,9 @@ pub fn generate_pattern(
     density_per_inch: u32,
     colors: u8,
     k: u32,
+    style: PatternStyle,
 ) -> Result<Pattern, JsValue> {
-    run(image_bytes, unit_is_cm, width, height, density_per_inch, colors, k)
+    run(image_bytes, unit_is_cm, width, height, density_per_inch, colors, k, style)
         .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
@@ -58,6 +60,7 @@ fn run(
     density_per_inch: u32,
     colors: u8,
     k: u32,
+    style: PatternStyle,
 ) -> Result<Pattern, Box<dyn std::error::Error>> {
     let keep_proportions = height == 0;
     let height_opt = if keep_proportions { None } else { Some(height) };
@@ -72,11 +75,9 @@ fn run(
 
     let resized = image_io::resize_image(&img, canva, keep_proportions, k)?;
 
-    let aggregated = aggregation::aggregate(&resized, k);
-    let quantized = color_reduction::quantize(&aggregated, colors, None)?;
-
+    let quantized = aggregation::stitch_grid(&resized, k, colors, style)?;
     let palette = parse_palette(DMC_CSV)?;
-    let mapped = dmc::map_to_palette(&quantized, &palette);
+    let mapped = dmc::map_to_palette(&quantized, &palette, 0.05, 0.04);
 
     build_pattern(&mapped, &palette)
 }
@@ -107,7 +108,7 @@ fn build_pattern(
     let height = mapped.height();
 
     let dmc_indices = dmc::to_dmc_indices(mapped, palette)?;
-    let dmc_indices = majority_filter(&dmc_indices, width as usize, height as usize);
+    let dmc_indices = majority_filter(&dmc_indices, width as usize, height as usize, palette, 0.1);
 
     let mut legend_pos: HashMap<u16, u16> = HashMap::new();
     let mut legend: Vec<(usize, u32)> = Vec::new();
