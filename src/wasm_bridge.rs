@@ -106,17 +106,7 @@ fn build_pattern(
     let width = mapped.width();
     let height = mapped.height();
 
-    let by_rgb: HashMap<[u8; 3], usize> =
-        palette.iter().enumerate().map(|(i, c)| (c.rgb, i)).collect();
-
-    let mut dmc_indices: Vec<u16> = Vec::with_capacity((width * height) as usize);
-    for px in mapped.pixels() {
-        let dmc_idx = *by_rgb
-            .get(&[px[0], px[1], px[2]])
-            .ok_or("piksel poza paletą DMC (błąd w mapowaniu)")?;
-        dmc_indices.push(dmc_idx as u16);
-    }
-
+    let dmc_indices = dmc::to_dmc_indices(mapped, palette)?;
     let dmc_indices = majority_filter(&dmc_indices, width as usize, height as usize);
 
     let mut legend_pos: HashMap<u16, u16> = HashMap::new();
