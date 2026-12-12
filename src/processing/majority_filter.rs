@@ -3,28 +3,40 @@ pub fn majority_filter(indices: &[u16], width: usize, height: usize) -> Vec<u16>
 
     for y in 0..height {
         for x in 0..width {
-            let x_start = x.saturating_sub(1);
-            let x_end = (x + 1).min(width - 1);
-            let y_start = y.saturating_sub(1);
-            let y_end = (y + 1).min(height - 1);
+            let own = indices[y * width + x];
+            let mut neighbours: Vec<(u16, u32)> = Vec::with_capacity(8);
+            let mut has_same_neighbour = false;
 
-            let mut counts: Vec<(u16, u32)> = Vec::with_capacity(9);
-            for ny in y_start..=y_end {
-                for nx in x_start..=x_end {
+            'scan: for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+                for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
+                    if nx == x && ny == y {
+                        continue;
+                    }
                     let value = indices[ny * width + nx];
-                    match counts.iter_mut().find(|(v, _)| *v == value) {
+                    if value == own {
+                        has_same_neighbour = true;
+                        break 'scan;
+                    }
+                    match neighbours.iter_mut().find(|(v, _)| *v == value) {
                         Some(entry) => entry.1 += 1,
-                        None => counts.push((value, 1)),
+                        None => neighbours.push((value, 1)),
                     }
                 }
             }
 
-            let own = indices[y * width + x];
-            let max_count = counts.iter().map(|&(_, c)| c).max().unwrap_or(0);
-            let own_count = counts.iter().find(|&&(v, _)| v == own).map_or(0, |&(_, c)| c);
+            if has_same_neighbour {
+                continue;
+            }
 
-            if own_count < max_count {
-                if let Some(&(winner, _)) = counts.iter().find(|&&(_, c)| c == max_count) {
+            let mut best: Option<(u16, u32)> = None;
+            for &(value, count) in &neighbours {
+                if best.map_or(true, |(_, best_count)| count > best_count) {
+                    best = Some((value, count));
+                }
+            }
+
+            if let Some((winner, count)) = best {
+                if count >= 2 {
                     result[y * width + x] = winner;
                 }
             }
@@ -68,5 +80,37 @@ mod tests {
     fn single_row_is_handled() {
         let input = vec![1, 1, 2, 1, 1];
         assert_eq!(majority_filter(&input, 5, 1), vec![1; 5]);
+    }
+
+    #[test]
+    fn horizontal_line_one_stitch_wide_survives() {
+        let input = vec![
+            0, 0, 0, 0, 0,
+            1, 1, 1, 1, 1,
+            0, 0, 0, 0, 0,
+        ];
+        assert_eq!(majority_filter(&input, 5, 3), input);
+    }
+
+    #[test]
+    fn diagonal_line_one_stitch_wide_survives() {
+        let input = vec![
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+        ];
+        assert_eq!(majority_filter(&input, 4, 4), input);
+    }
+
+    #[test]
+    fn corner_of_small_block_survives() {
+        let input = vec![
+            0, 0, 0, 0,
+            0, 1, 1, 0,
+            0, 1, 1, 0,
+            0, 0, 0, 0,
+        ];
+        assert_eq!(majority_filter(&input, 4, 4), input);
     }
 }
