@@ -32,3 +32,50 @@ pub fn map_to_palette(img: &RgbaImage, colors: &[DmcColor]) -> RgbaImage {
 
     quantize::quantize(img, &palette, Metric::Oklab, AlphaMode::Binarize(128), Dither::None)
 }
+
+pub fn to_dmc_indices(img: &RgbaImage, colors: &[DmcColor]) -> Result<Vec<u16>, Box<dyn std::error::Error>> {
+    let by_rgb: std::collections::HashMap<[u8; 3], usize> =
+        colors.iter().enumerate().map(|(i, c)| (c.rgb, i)).collect();
+
+    img.pixels()
+        .map(|px| {
+            by_rgb
+                .get(&[px[0], px[1], px[2]])
+                .map(|&i| i as u16)
+                .ok_or_else(|| "piksel poza paletą DMC (błąd w mapowaniu)".into())
+        })
+        .collect()
+}
+
+pub fn indices_to_image(indices: &[u16], width: u32, height: u32, colors: &[DmcColor]) -> RgbaImage {
+    RgbaImage::from_fn(width, height, |x, y| {
+        let c = colors[indices[(y * width + x) as usize] as usize].rgb;
+        image::Rgba([c[0], c[1], c[2], 255])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn palette() -> Vec<DmcColor> {
+        vec![
+            DmcColor { dmc_code: "310".into(), color_name: "Black".into(), rgb: [0, 0, 0] },
+            DmcColor { dmc_code: "BLANC".into(), color_name: "White".into(), rgb: [252, 252, 252] },
+        ]
+    }
+
+    #[test]
+    fn indices_round_trip_through_image() {
+        let colors = palette();
+        let indices = vec![0, 1, 1, 0, 1, 0];
+        let img = indices_to_image(&indices, 3, 2, &colors);
+        assert_eq!(to_dmc_indices(&img, &colors).unwrap(), indices);
+    }
+
+    #[test]
+    fn pixel_outside_palette_is_an_error() {
+        let img = RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 255]));
+        assert!(to_dmc_indices(&img, &palette()).is_err());
+    }
+}
