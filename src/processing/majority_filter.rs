@@ -12,28 +12,36 @@ pub fn majority_filter(
     for y in 0..height {
         for x in 0..width {
             let own = indices[y * width + x];
-            let mut neighbours: Vec<(u16, u32)> = Vec::with_capacity(8);
-            let mut has_same_neighbour = false;
 
-            'scan: for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+            let mut beside: Vec<u16> = Vec::with_capacity(4);
+            if x > 0 {
+                beside.push(indices[y * width + x - 1]);
+            }
+            if x + 1 < width {
+                beside.push(indices[y * width + x + 1]);
+            }
+            if y > 0 {
+                beside.push(indices[(y - 1) * width + x]);
+            }
+            if y + 1 < height {
+                beside.push(indices[(y + 1) * width + x]);
+            }
+            if beside.contains(&own) {
+                continue;
+            }
+
+            let mut neighbours: Vec<(u16, u32)> = Vec::with_capacity(8);
+            for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
                 for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
-                    if nx == x && ny == y {
-                        continue;
-                    }
                     let value = indices[ny * width + nx];
                     if value == own {
-                        has_same_neighbour = true;
-                        break 'scan;
+                        continue;
                     }
                     match neighbours.iter_mut().find(|(v, _)| *v == value) {
                         Some(entry) => entry.1 += 1,
                         None => neighbours.push((value, 1)),
                     }
                 }
-            }
-
-            if has_same_neighbour {
-                continue;
             }
 
             let mut best: Option<(u16, u32)> = None;
@@ -115,14 +123,25 @@ mod tests {
     }
 
     #[test]
-    fn diagonal_line_one_stitch_wide_survives() {
+    fn high_contrast_diagonal_line_survives() {
         let input = vec![
-            1, 0, 0, 0,
-            0, 1, 0, 0,
-            0, 0, 1, 0,
-            0, 0, 0, 1,
+            0, 9, 9, 9,
+            9, 0, 9, 9,
+            9, 9, 0, 9,
+            9, 9, 9, 0,
         ];
-        assert_eq!(filter(&input, 4, 4), input);
+        assert_eq!(majority_filter(&input, 4, 4, &grays(), 0.1), input);
+    }
+
+    #[test]
+    fn low_contrast_stitches_touching_only_by_corner_are_replaced() {
+        let input = vec![
+            9, 9, 9, 9,
+            9, 8, 9, 9,
+            9, 9, 8, 9,
+            9, 9, 9, 9,
+        ];
+        assert_eq!(majority_filter(&input, 4, 4, &grays(), 0.1), vec![9; 16]);
     }
 
     #[test]

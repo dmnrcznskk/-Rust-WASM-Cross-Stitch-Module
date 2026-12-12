@@ -77,7 +77,7 @@ fn run(
 
     let quantized = aggregation::stitch_grid(&resized, k, colors, style)?;
     let palette = parse_palette(DMC_CSV)?;
-    let mapped = dmc::map_to_palette(&quantized, &palette, 0.05);
+    let mapped = dmc::map_to_palette(&quantized, &palette, 0.05, 0.04);
 
     build_pattern(&mapped, &palette)
 }

@@ -52,8 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let quantized = stitch_grid(&img, k, colors_count, style)?;
 
     let colors = dmc::load_palette("dmc_palette.csv")?;
-    let mapped = dmc::map_to_palette(&quantized, &colors, 0.05);
-    
+    let mapped = dmc::map_to_palette(&quantized, &colors, 0.05, 0.04);
+
     let (width, height) = mapped.dimensions();
     let indices = dmc::to_dmc_indices(&mapped, &colors)?;
     let filtered = majority_filter(&indices, width as usize, height as usize, &colors, 0.1);

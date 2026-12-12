@@ -25,7 +25,12 @@ pub fn load_palette(path: &str) -> Result<Vec<DmcColor>, Box<dyn std::error::Err
     Ok(colors)
 }
 
-pub fn map_to_palette(img: &RgbaImage, colors: &[DmcColor], max_delta: f32) -> RgbaImage {
+pub fn map_to_palette(
+    img: &RgbaImage,
+    colors: &[DmcColor],
+    max_delta: f32,
+    min_difference: f32,
+) -> RgbaImage {
     let mut counts: HashMap<[u8; 3], u32> = HashMap::new();
     for px in img.pixels() {
         *counts.entry([px[0], px[1], px[2]]).or_insert(0) += 1;
@@ -33,7 +38,7 @@ pub fn map_to_palette(img: &RgbaImage, colors: &[DmcColor], max_delta: f32) -> R
     let mut by_frequency: Vec<([u8; 3], u32)> = counts.into_iter().collect();
     by_frequency.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
-    let mut used = vec![false; colors.len()];
+    let mut owner: Vec<Option<[u8; 3]>> = vec![None; colors.len()];
     let mut mapping: HashMap<[u8; 3], [u8; 3]> = HashMap::new();
 
     for (rgb, _) in by_frequency {
@@ -45,16 +50,17 @@ pub fn map_to_palette(img: &RgbaImage, colors: &[DmcColor], max_delta: f32) -> R
         candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
 
         let nearest = candidates[0].0;
-        let chosen = if used[nearest] {
-            candidates
+        let chosen = match owner[nearest] {
+            Some(taken_by) if oklab_distance(taken_by, rgb) > min_difference => candidates
                 .iter()
-                .find(|&&(i, d)| !used[i] && d < max_delta)
-                .map_or(nearest, |&(i, _)| i)
-        } else {
-            nearest
+                .find(|&&(i, d)| owner[i].is_none() && d < max_delta)
+                .map_or(nearest, |&(i, _)| i),
+            _ => nearest,
         };
 
-        used[chosen] = true;
+        if owner[chosen].is_none() {
+            owner[chosen] = Some(rgb);
+        }
         mapping.insert(rgb, colors[chosen].rgb);
     }
 

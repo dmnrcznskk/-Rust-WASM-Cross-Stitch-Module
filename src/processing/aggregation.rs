@@ -90,9 +90,19 @@ pub fn stitch_grid(
     num_colors: u8,
     style: PatternStyle,
 ) -> Result<RgbaImage, Box<dyn std::error::Error>> {
+    let grid = aggregate(img, k);
+
+    let reserved = color_reduction::reserved_count(num_colors);
+    let fixed = if reserved > 0 {
+        let rough = color_reduction::quantize(&grid, num_colors - reserved, &[])?;
+        color_reduction::minority_colors(&grid, &rough, reserved as usize)
+    } else {
+        Vec::new()
+    };
+
     match style {
-        PatternStyle::Photo => color_reduction::quantize(&aggregate(img, k), num_colors, None),
-        PatternStyle::Graphic => Ok(vote(&color_reduction::quantize(img, num_colors, None)?, k)),
+        PatternStyle::Photo => color_reduction::quantize(&grid, num_colors, &fixed),
+        PatternStyle::Graphic => Ok(vote(&color_reduction::quantize(img, num_colors, &fixed)?, k)),
     }
 }
 
